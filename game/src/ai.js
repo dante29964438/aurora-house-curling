@@ -51,7 +51,7 @@ export function chooseAiShot(state, random = Math.random) {
   }
   let best = null;
   for (const candidate of candidates) {
-    const imagined = simulateShot(stones, team, candidate.aim, candidate.weight, candidate.curl, 0.65);
+    const imagined = simulateShot(stones, team, candidate.aim, candidate.weight, candidate.curl, 0.65, state.ice);
     // The hammer rewards patience: with last stone, a blank can be worth keeping.
     let value = evaluateHouse(imagined, team);
     if (state.hammer === team && state.thrown.azure === 7 && countingStones(imagined).team !== team) value += 0.8;

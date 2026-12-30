@@ -33,9 +33,26 @@ that stop short.
   sound (stone rumble, granite clack, brush whoosh, crowd swell) can be muted
   with M. Everything is offline static files — no network, no tracking.
 
-The game opens on a championship position — End 4, tied 3–3, Azure counting one,
-hammer yours — so the first stone matters. **New Match** starts a fresh
-eight-end game from the first lead stone.
+The game opens mid-career — Rung 3 at Granite Hall on keen ice, End 4 tied 3–3,
+Azure counting one, hammer yours — so the first stone matters. **New Match**
+starts a fresh eight-end game from the first lead stone.
+
+## Modes
+
+- **🏆 Career Ladder (L)** — five skips on five rinks, from Piotr Hale on heavy
+  harbour ice to world champion Nils Aalto at Frosthaven. Each rung changes the
+  ice condition and the skip's level; win to climb, lose and take the rematch.
+- **🧩 Last-Stone Puzzles (P)** — six one-stone problems with a target score:
+  draw for one, hit and stay, score two on keen ice, the freeze, the double
+  takeout, and the championship stone. Every puzzle is solvable — barely.
+- **🧊 Ice conditions (I)** — championship, keen (fast, big curl) and heavy
+  (slow, barely bends) ice change the physics itself, not just the colour:
+  the same weight rests metres apart on different ice.
+- **⏪ Replay (R)** — every thrown stone is recorded frame by frame; replay it
+  with its ghost trail beside your skip statistics: draws counting, takeouts
+  made, guards standing, hammer efficiency, steals and puzzles solved.
+- **❓ Tutorial (H)** — a 60-second interactive guide to reading the house,
+  calling the shot, sweeping with timing, and winning ends.
 
 ## Run it
 
@@ -59,7 +76,9 @@ mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 - `game/src/ai.js` — the Azure skip's shot imagination and evaluation
 - `game/src/render.js` — the sheet from above, house, brush trail, scoreboard
 - `game/src/audio.js` — synthesized arena sound, no audio files
-- `game/src/main.js` — match flow, input, sweeping and end/hammer logic
+- `game/src/modes.js` — career ladder, last-stone puzzles, ice conditions, tutorial
+- `game/src/stats.js` — skip statistics: draw/takeout/guard accuracy, hammer efficiency
+- `game/src/main.js` — match flow, modes, replay recording, input and end/hammer logic
 
 ---
 

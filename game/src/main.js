@@ -5,6 +5,8 @@ import { anyStoneMoving, applyHogLineRule, cloneStones, launchStone, makeStone, 
 import { countingStones, matchTotals, scoreEnd, shotStone } from './scoring.js';
 import { aiWantsSweep, chooseAiShot } from './ai.js';
 import { ArenaAudio } from './audio.js';
+import { ICE_CONDITIONS, careerRung, puzzleAt } from './modes.js';
+import { emptyStats, recordEndOutcome, recordShotOutcome } from './stats.js';
 import { BUTTONS, drawGame } from './render.js';
 
 const canvas = document.getElementById('game');
@@ -21,6 +23,9 @@ const state = {
   difficultyKey: 'national', difficulty: DIFFICULTIES.national, soundOn: true,
   aiTimer: 0, aiPlan: null, snapshot: null, thrownStoneId: null, lastEnd: null,
   frozen: false, shake: 0, mouse: { x: HOUSE.x, y: HOUSE.y, down: false },
+  mode: 'career', careerIndex: 2, careerWins: 2, opponentName: 'Tomas Rye', rinkName: 'Granite Hall',
+  ice: ICE_CONDITIONS.keen, puzzleIndex: 2, puzzleSolved: null, stats: emptyStats(),
+  replay: { frames: [], playing: false, index: 0, timer: 0 }, lastShotKind: 'draw', tutorialStep: 0,
 };
 
 function setMessage(message) { state.message = message; statusEl.textContent = message; }
@@ -53,8 +58,11 @@ function loadChampionshipPosition() {
   addStone('azure', 614, 430, -1.1);          // corner guard
   addStone('azure', 720, 306, 1.2);           // top of the house
   state.trail = sweptLineTrail(196, 452, 520, 300, 792, 368);
-  state.aim = -0.020; state.weight = 40; state.curl = 1; state.preset = 'draw';
-  setMessage('End 4, tied 3–3 · Azure counting 1 · 🔨 Hammer is yours — draw around the guard!');
+  state.aim = -0.045; state.weight = 36; state.curl = 1; state.preset = 'freeze';
+  state.mode = 'career'; state.careerIndex = 2; state.careerWins = 2;
+  state.opponentName = 'Tomas Rye'; state.rinkName = 'Granite Hall'; state.ice = ICE_CONDITIONS.keen;
+  state.stats = { ...emptyStats(), thrown: 23, draws: 9, drawsCounting: 7, takeouts: 6, takeoutsMade: 5, guards: 5, guardsStanding: 4, hammerEnds: 2, hammerScores: 2, steals: 1, puzzlesSolved: 3, puzzlesTried: 4 };
+  setMessage('Career Rung 3 · Granite Hall, keen ice · End 4 tied 3–3 · 🔨 Hammer yours — freeze onto shot rock!');
 }
 
 function loadShotScene(scene) {
@@ -72,6 +80,18 @@ function loadShotScene(scene) {
     state.thrown = { crimson: 6, azure: 7 }; state.turn = 'crimson';
     state.camera.zoom = 1.62; state.camera.targetZoom = 1.62;
     setMessage('House cam · Crimson counting 2 · one stone each left, hammer still to come.');
+  } else if (scene === 'career') {
+    state.phase = 'career-map';
+    setMessage('Career Ladder: five skips, five rinks, three kinds of ice — beat Tomas Rye to reach the Continental Final.');
+  } else if (scene === 'puzzle') {
+    loadPuzzle(2);
+    state.camera.zoom = 1.45; state.camera.targetZoom = 1.45;
+  } else if (scene === 'replay') {
+    state.phase = 'replay';
+    state.replay = { frames: [], playing: false, index: 0, timer: 0, ghostTrail: sweptLineTrail(150, 430, 430, 300, 806, 386) };
+    const ghost = addStone('crimson', 806, 386, 1.1);
+    state.replay.ghostId = ghost.id;
+    setMessage('Replay: the draw that stole End 3 — swept hard, curled late, stopped on the pin.');
   } else if (scene === 'end') {
     state.scores.push({ crimson: 2, azure: 0 });
     state.lastEnd = { end: 4, scoringTeam: 'crimson', points: 2 };
@@ -90,10 +110,43 @@ function startEnd() {
   else setMessage(`End ${state.end} · 🔨 Hammer: ${state.hammer === 'crimson' ? 'Crimson' : 'Azure'} · your lead stone — set the end up.`);
 }
 function newMatch() {
+  state.mode = 'match'; state.opponentName = 'Nils Aalto'; state.rinkName = 'Frosthaven Arena'; state.ice = ICE_CONDITIONS.standard;
   state.scores = []; state.end = 1; state.hammer = 'azure'; state.lastEnd = null; state.frozen = false;
   state.camera.targetZoom = 1;
   startEnd();
   setMessage('New match · 8 ends · Azure holds the hammer first, so you throw the lead stone.');
+}
+function startCareerMatch() {
+  const rung = careerRung(state.careerIndex);
+  state.mode = 'career'; state.opponentName = rung.skip; state.rinkName = rung.rink;
+  state.ice = ICE_CONDITIONS[rung.ice]; state.difficultyKey = rung.difficulty; state.difficulty = DIFFICULTIES[rung.difficulty];
+  state.scores = []; state.end = 1; state.hammer = 'azure'; state.lastEnd = null; state.frozen = false;
+  state.camera.targetZoom = 1;
+  startEnd();
+  setMessage(`Career Rung ${rung.rung}: ${rung.title} vs ${rung.skip} at ${rung.rink} · ${state.ice.label}. ${rung.blurb}`);
+}
+function loadPuzzle(index) {
+  const puzzle = puzzleAt(index);
+  state.mode = 'puzzle'; state.puzzleIndex = index; state.puzzleSolved = null;
+  state.ice = ICE_CONDITIONS[puzzle.ice]; state.opponentName = 'Puzzle'; state.rinkName = 'Last-Stone Puzzles';
+  state.stones = []; state.scores = []; state.end = 8; state.hammer = 'crimson'; state.turn = 'crimson';
+  state.thrown = { crimson: 7, azure: 8 }; state.phase = 'aiming'; state.frozen = false;
+  for (const [team, x, y] of puzzle.stones) addStone(team, x, y, x / 97);
+  state.trail = sweptLineTrail(210, 446, 500, 312, 786, 372);
+  state.preset = 'draw'; state.weight = state.ice.id === 'keen' ? 36 : state.ice.id === 'heavy' ? 46 : 40; state.curl = 1;
+  aimAtTarget(HOUSE.x, HOUSE.y);
+  setMessage(`Puzzle ${index + 1}: ${puzzle.name} — score ${puzzle.target} with your last stone. ${puzzle.blurb}`);
+}
+function cycleIce() {
+  const keys = Object.keys(ICE_CONDITIONS);
+  const next = keys[(keys.indexOf(state.ice.id) + 1) % keys.length];
+  state.ice = ICE_CONDITIONS[next];
+  setMessage(`${state.ice.label}: ${state.ice.note}`);
+}
+function startReplay() {
+  if (!state.replay.frames.length) { setMessage('No replay yet — throw a stone first, then press R to watch it again.'); return; }
+  state.phase = 'replay'; state.replay.playing = true; state.replay.index = 0; state.replay.timer = 0;
+  setMessage('Replay: last stone, frame by frame. SPACE returns to the match.');
 }
 function aimAtTarget(x, y) {
   state.aim = Math.max(-0.15, Math.min(0.15, Math.atan2(y - SHEET.centerY, x - 118) - state.curl * 0.020));
@@ -117,6 +170,8 @@ function throwStone(aim, weight, curl, kind) {
   state.thrown[state.turn] += 1;
   state.activeStoneId = stone.id; state.thrownStoneId = stone.id;
   state.phase = 'rolling'; state.trail = []; state.sweeping = 0;
+  state.lastShotKind = state.turn === 'crimson' ? state.preset : (state.aiPlan?.kind || 'draw');
+  state.replay = { frames: [], playing: false, index: 0, timer: 0, ghostTrail: [] };
   audio.ensure(); audio.clack(0.18);
   setMessage(state.turn === 'crimson'
     ? `${kind} away — hold SPACE or the mouse to sweep it home!`
@@ -124,11 +179,11 @@ function throwStone(aim, weight, curl, kind) {
 }
 function beginAiTurn() {
   state.phase = 'ai-thinking'; state.aiTimer = 1.15;
-  setMessage('Azure skip Nils Aalto studies the house…');
+  setMessage(`Azure skip ${state.opponentName} studies the house…`);
 }
 function settleStone() {
   const thrown = state.stones.find((s) => s.id === state.thrownStoneId);
-  const hogged = applyHogLineRule(state.stones, thrown);
+  const hogged = applyHogLineRule(thrown);
   // Free-guard zone: among the first four stones, an opponent guard may not be removed.
   let restored = false;
   if (thrown && thrown.thrownIndex < 4 && state.snapshot) {
@@ -146,6 +201,25 @@ function settleStone() {
   }
   state.activeStoneId = null; state.sweeping = 0; audio.setStoneMotion(0, 0);
   const counting = countingStones(state.stones);
+  if (thrown?.team === 'crimson') {
+    recordShotOutcome(state.stats, state.lastShotKind, {
+      counting: counting.team === 'crimson' && counting.stones.some((s) => s.id === thrown.id),
+      removedOpponent: (state.snapshot || []).some((before) => before.team === 'azure' && state.stones.find((s) => s.id === before.id)?.removed),
+      guardStanding: !thrown.removed && thrown.x > 560 && thrown.x < HOUSE.x - HOUSE.outer,
+    });
+  }
+  if (state.mode === 'puzzle') {
+    const puzzle = puzzleAt(state.puzzleIndex);
+    const scored = counting.team === 'crimson' ? counting.count : 0;
+    state.puzzleSolved = scored >= puzzle.target;
+    state.stats.puzzlesTried += 1;
+    if (state.puzzleSolved) { state.stats.puzzlesSolved += 1; audio.cheer(true); }
+    state.phase = 'puzzle-result';
+    setMessage(state.puzzleSolved
+      ? `Puzzle solved! You scored ${scored} — target was ${puzzle.target}. SPACE for the next puzzle.`
+      : `Not quite: you scored ${scored}, target ${puzzle.target}. SPACE for the next puzzle, P to retry this one.`);
+    return;
+  }
   if (state.thrown.crimson + state.thrown.azure >= STONES_PER_END * 2) { finishEnd(); return; }
   state.turn = otherTeam(state.turn); state.phase = 'aiming';
   if (restored) setMessage('Free-guard zone! The guard is restored and the thrown stone is removed.');
@@ -162,6 +236,7 @@ function finishEnd() {
     azure: result.scoringTeam === 'azure' ? result.points : 0,
   };
   state.lastEnd = { end: state.end, scoringTeam: result.scoringTeam, points: result.points };
+  recordEndOutcome(state.stats, { hammer: state.hammer, scoringTeam: result.scoringTeam });
   if (result.scoringTeam) state.hammer = otherTeam(result.scoringTeam);
   state.end += 1; state.phase = 'end-summary';
   audio.cheer(result.points >= 3);
@@ -170,7 +245,22 @@ function finishEnd() {
     : `End ${state.lastEnd.end} blanked — hammer stays with ${state.hammer === 'crimson' ? 'Crimson' : 'Azure'}.`);
 }
 function advanceSummary() {
-  if (state.phase === 'match-summary') { newMatch(); return; }
+  if (state.phase === 'career-map') { startCareerMatch(); return; }
+  if (state.phase === 'puzzle-result') { loadPuzzle(state.puzzleIndex + 1); return; }
+  if (state.phase === 'replay' || state.phase === 'help') { state.phase = 'aiming'; state.replay.playing = false; return; }
+  if (state.phase === 'match-summary') {
+    if (state.mode === 'career') {
+      const totals = matchTotals(state.scores);
+      if (totals.crimson > totals.azure) {
+        state.careerWins += 1;
+        if (state.careerIndex < 4) { state.careerIndex += 1; state.phase = 'career-map'; setMessage(`Rung cleared! Next: ${careerRung(state.careerIndex).title} vs ${careerRung(state.careerIndex).skip}. SPACE to play.`); return; }
+        setMessage('World Champion! The aurora crowns Mara Venn. SPACE to defend the title.');
+        state.careerIndex = 4;
+      } else setMessage(`Beaten by ${state.opponentName}. SPACE for the rematch at ${state.rinkName}.`);
+      startCareerMatch(); return;
+    }
+    newMatch(); return;
+  }
   if (state.phase !== 'end-summary') return;
   const totals = matchTotals(state.scores);
   if (state.end > ENDS_IN_MATCH && totals.crimson !== totals.azure) {
@@ -194,6 +284,14 @@ function update(dt) {
     }
     return;
   }
+  if (state.phase === 'replay' && state.replay.playing) {
+    state.replay.timer += dt;
+    if (state.replay.timer > 0.09) {
+      state.replay.timer = 0; state.replay.index += 1;
+      if (state.replay.index >= state.replay.frames.length) { state.replay.playing = false; state.phase = 'aiming'; setMessage('Replay finished — your stone.'); }
+    }
+    return;
+  }
   if (state.phase !== 'rolling') return;
   const active = state.stones.find((s) => s.id === state.activeStoneId);
   let targetSweep = 0;
@@ -205,8 +303,9 @@ function update(dt) {
     stepStonePhysics(state.stones, dt / steps, state.sweeping, state.activeStoneId, (strength) => {
       audio.clack(strength); state.shake = Math.max(state.shake, strength * 3);
       if (strength > 0.55) setMessage('💥 Granite on granite — that one is rolling out!');
-    });
+    }, state.ice);
   }
+  state.replay.frames.push(state.stones.filter((s) => !s.removed).map((s) => ({ id: s.id, team: s.team, x: s.x, y: s.y, angle: s.angle })));
   if (active && !active.removed && state.sweeping > 0.25) {
     const speed = Math.max(1, stoneSpeed(active));
     const bx = active.x + (active.vx / speed) * 42, by = active.y + (active.vy / speed) * 42;
@@ -230,6 +329,12 @@ function handleButton(id) {
     state.difficulty = DIFFICULTIES[state.difficultyKey];
     setMessage(`Azure skip level: ${state.difficulty.label}.`);
   } else if (id === 'new-match') newMatch();
+  else if (id === 'mode-match') newMatch();
+  else if (id === 'mode-career') { state.phase = 'career-map'; setMessage('Career Ladder: five skips, five rinks, three kinds of ice. SPACE to play the next rung.'); }
+  else if (id === 'mode-puzzle') loadPuzzle(state.puzzleIndex);
+  else if (id === 'ice') cycleIce();
+  else if (id === 'replay') startReplay();
+  else if (id === 'help') { state.phase = 'help'; state.tutorialStep = 0; }
 }
 function canvasPoint(event) {
   const rect = canvas.getBoundingClientRect();
@@ -249,7 +354,7 @@ canvas.addEventListener('pointerdown', (event) => {
   const button = BUTTONS.find((b) => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h);
   if (button) { handleButton(button.id); return; }
   if (p.x >= 988 && p.x <= 1228 && p.y >= 396 && p.y <= 428) state.weight = Math.max(8, Math.min(98, (p.x - 988) / 2.4));
-  else if (state.phase === 'end-summary' || state.phase === 'match-summary') advanceSummary();
+  else if (['end-summary', 'match-summary', 'career-map', 'puzzle-result', 'replay', 'help'].includes(state.phase)) advanceSummary();
 });
 window.addEventListener('pointerup', () => { state.mouse.down = false; });
 window.addEventListener('keydown', (event) => {
@@ -269,6 +374,11 @@ window.addEventListener('keydown', (event) => {
   if (key === 'c') handleButton('camera');
   if (key === 'm') handleButton('sound');
   if (key === 'n') newMatch();
+  if (key === 'l') handleButton('mode-career');
+  if (key === 'p') loadPuzzle(state.puzzleIndex);
+  if (key === 'i') cycleIce();
+  if (key === 'r') startReplay();
+  if (key === 'h') handleButton('help');
   const presets = ['draw', 'guard', 'takeout', 'freeze'];
   if (['1', '2', '3', '4'].includes(key)) applyPreset(presets[Number(key) - 1]);
 });
